@@ -1,0 +1,60 @@
+name: Build armv7 Prebuild
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  id-token: write
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+
+      - name: Configure AWS credentials
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_GITHUB_ROLE }}
+          aws-region: eu-west-1
+
+      - name: Login to ECR
+        run: |
+          aws ecr-public get-login-password --region us-east-1 | \
+            docker login --username AWS --password-stdin public.ecr.aws/u2s9f6e6
+
+      - name: Set up QEMU
+        uses: docker/setup-qemu-action@v3
+        with:
+          platforms: arm
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Generate cache tag
+        id: tag
+        run: |
+          LOCK_HASH=$(sha256sum package-lock.json | cut -c1-16)
+          echo "hash=armv7-${LOCK_HASH}" >> $GITHUB_OUTPUT
+
+      - name: Build and push
+        uses: docker/build-push-action@v5
+        with:
+          context: .
+          file: Dockerfile
+          platforms: linux/arm/v7
+          push: true
+          tags: |
+            public.ecr.aws/u2s9f6e6/ensights/site-agent-prebuild:${{ steps.tag.outputs.hash }}
+            public.ecr.aws/u2s9f6e6/ensights/site-agent-prebuild:latest-armv7
+
+      - name: Summary
+        run: |
+          echo "## Build Complete" >> $GITHUB_STEP_SUMMARY
+          echo "Image: public.ecr.aws/u2s9f6e6/ensights/site-agent-prebuild:${{ steps.tag.outputs.hash }}" >> $GITHUB_STEP_SUMMARY
